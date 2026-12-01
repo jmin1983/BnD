@@ -6,6 +6,10 @@
 	path = Native/D1
 	url = https://github.com/jmin1983/D1
 	branch = main
+[submodule "Native/E1"]
+	path = Native/E1
+	url = https://github.com/jmin1983/E1
+	branch = main
 [submodule "Native/external"]
 	path = Native/external
 	url = https://github.com/jmin1983/external
