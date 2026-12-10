@@ -1,0 +1,3 @@
+add_subdirectory(FASBase)
+add_subdirectory(FASIntegrated)
+add_subdirectory(FleetArbitrationService)

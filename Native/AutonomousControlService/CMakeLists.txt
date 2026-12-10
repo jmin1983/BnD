@@ -1,0 +1,4 @@
+add_subdirectory(ACSBase)
+add_subdirectory(ACSOHT)
+add_subdirectory(ACSIntegrated)
+add_subdirectory(AutonomousControlService)

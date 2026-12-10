@@ -1,0 +1,5 @@
+add_subdirectory(FGSBase)
+add_subdirectory(FGSAMHS)
+add_subdirectory(FGSOHT)
+add_subdirectory(FGSIntegrated)
+add_subdirectory(FleetGatewayService)

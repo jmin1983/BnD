@@ -1,0 +1,4 @@
+add_subdirectory(OGSBase)
+add_subdirectory(OGSOHT)
+add_subdirectory(OGSIntegrated)
+add_subdirectory(OnboardGatewayService)
