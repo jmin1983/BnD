@@ -18,6 +18,8 @@
 
 #include <B1Base/B1Lock.h>
 
+#include <E1Base/E1Consts.h>
+
 #include <atomic>
 #include <map>
 #include <memory>
@@ -33,7 +35,7 @@ namespace Sera {
         virtual ~OHTEmulator();
     public:
         struct VehicleState {
-            VehicleState() : _locationID(-1), _nextLocationID(-1), _progress(0), _frontSensor(false) {}
+            VehicleState() : _locationID(Ella::E1Consts::ID_INVALID), _nextLocationID(Ella::E1Consts::ID_INVALID), _progress(0), _frontSensor(false) {}
             int32 _locationID;
             int32 _nextLocationID;  //  -1 if stopped.
             int32 _progress;        //  mm moved into the next Location.

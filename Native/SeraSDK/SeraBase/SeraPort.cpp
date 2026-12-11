@@ -14,13 +14,15 @@
 
 #include <B1Base/B1Archive.h>
 
+#include <E1Base/E1Consts.h>
+
 using namespace Sera;
 
 SeraPort::SeraPort()
     : B1Object()
-    , _portID("PortID", -1)
+    , _portID("PortID", Ella::E1Consts::ID_INVALID)
     , _portName("PortName", "")
-    , _locationID("LocationID", -1)
+    , _locationID("LocationID", Ella::E1Consts::ID_INVALID)
 {
 }
 

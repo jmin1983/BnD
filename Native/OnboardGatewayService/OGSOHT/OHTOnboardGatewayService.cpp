@@ -13,6 +13,7 @@
 #include "OHTOnboardGatewayService.h"
 
 #include <E1Base/E1Consts.h>
+#include <E1Network/E1BaseProtocol.h>
 
 #include <SeraOHT/SeraOHTFGSMsgTransferReq.h>
 #include <SeraOHT/SeraOHTFGSMsgTransferRsp.h>
@@ -53,7 +54,7 @@ bool OHTOnboardGatewayService::onMessageSeraOHTFGSMsgTransferReq(const SeraOHTFG
 
 bool OHTOnboardGatewayService::onMessageSeraOHTFGSMsgTransferRsp(const SeraOHTFGSMsgTransferRsp& data, int32 siteWorkerID, uint32 requestNumber)
 {
-    uint32 fgsRequestNumber = 0;
+    uint32 fgsRequestNumber = E1BaseProtocol::REQUEST_NUMBER_NONE;
     {
         B1AutoLock al(_transferLock);
         auto itr = _transferRequests.find(data.commandID());

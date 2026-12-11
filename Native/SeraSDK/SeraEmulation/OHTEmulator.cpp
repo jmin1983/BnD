@@ -12,6 +12,8 @@
 #include "SeraEmulation.h"
 #include "OHTEmulator.h"
 
+#include <E1Base/E1Consts.h>
+
 #include <SeraBase/SeraLayout.h>
 
 #include <algorithm>
@@ -39,7 +41,7 @@ void OHTEmulator::process(int32 elapsedMilliseconds)
     B1AutoLock al(_lock);
     for (auto& vehicle : _vehicles) {
         VehicleState& state = vehicle.second;
-        if (state._nextLocationID < 0) {
+        if (state._nextLocationID == Ella::E1Consts::ID_INVALID) {
             state._frontSensor = false;
             continue;
         }
@@ -58,7 +60,7 @@ void OHTEmulator::process(int32 elapsedMilliseconds)
         const SeraLocation* next = _layout->findLocation(state._nextLocationID);
         if (nullptr == next || state._progress >= next->length()) {
             state._locationID = state._nextLocationID;
-            state._nextLocationID = -1;
+            state._nextLocationID = Ella::E1Consts::ID_INVALID;
             state._progress = 0;
             for (const auto& other : _vehicles) {
                 if (other.first != vehicle.first && other.second._locationID == state._locationID) {
@@ -116,7 +118,7 @@ bool OHTEmulator::moveTo(int32 siteWorkerID, int32 nextLocationID)
 {
     B1AutoLock al(_lock);
     auto itr = _vehicles.find(siteWorkerID);
-    if (itr == _vehicles.end() || itr->second._nextLocationID >= 0) {
+    if (itr == _vehicles.end() || itr->second._nextLocationID != Ella::E1Consts::ID_INVALID) {
         return false;
     }
     const SeraLocation* current = _layout->findLocation(itr->second._locationID);

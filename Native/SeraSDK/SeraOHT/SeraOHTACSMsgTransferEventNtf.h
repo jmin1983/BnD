@@ -26,6 +26,7 @@ namespace Sera {
         virtual ~SeraOHTACSMsgTransferEventNtf();
     public:
         enum STEP {
+            STEP_NONE = 0,  //  no transfer.
             STEP_DEPARTED = 1,
             STEP_SOURCE_ARRIVED = 2,
             STEP_ACQUIRE_STARTED = 3,
@@ -41,6 +42,7 @@ namespace Sera {
             TRANSFER_RESULT_E84_TIMEOUT = 101,
             TRANSFER_RESULT_E84_SIGNAL_INVALID = 102,
             TRANSFER_RESULT_E84_NO_PORT = 103,
+            TRANSFER_RESULT_INTERRUPTED = 104,  //  ACS restarted during the transfer.
         };
     protected:
         DataInt32 _siteWorkerID;

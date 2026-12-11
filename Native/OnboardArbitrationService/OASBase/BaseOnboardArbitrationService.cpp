@@ -15,6 +15,7 @@
 #include <B1Base/B1Archive.h>
 #include <B1Redic/B1RedisDirectClient.h>
 
+#include <E1Base/E1Consts.h>
 #include <E1Message/E1BaseMessage.h>
 
 #include <SeraBase/SeraLayout.h>
@@ -48,7 +49,7 @@ B1RedisDirectClient* BaseOnboardArbitrationService::initializeRedisClient(B1Redi
 int32 BaseOnboardArbitrationService::implResourceCapacity(int32 resourceID) const
 {
     B1AutoLock al(_layoutLock);
-    return _layout ? _layout->resourceCapacity(resourceID) : -1;
+    return _layout ? _layout->resourceCapacity(resourceID) : static_cast<int32>(E1Consts::RESOURCE_CAPACITY_UNKNOWN);
 }
 
 std::map<B1String, int32> BaseOnboardArbitrationService::implSiteInfoItemVersions() const

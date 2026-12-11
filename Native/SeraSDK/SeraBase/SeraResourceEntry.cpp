@@ -14,12 +14,14 @@
 
 #include <B1Base/B1Archive.h>
 
+#include <E1Base/E1Consts.h>
+
 using namespace Sera;
 
 SeraResourceEntry::SeraResourceEntry()
     : B1Object()
-    , _requestLocationID("RequestLocationID", -1)
-    , _stopLimitLocationID("StopLimitLocationID", -1)
+    , _requestLocationID("RequestLocationID", Ella::E1Consts::ID_INVALID)
+    , _stopLimitLocationID("StopLimitLocationID", Ella::E1Consts::ID_INVALID)
 {
 }
 

@@ -32,7 +32,7 @@ target_include_directories(SeraEmulation
 		$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../GEMDataSDK>
 )
 
-target_link_libraries(SeraEmulation PUBLIC SeraBase B1PIO B1SEM B1GEM B1SECS2 B1Network B1Util B1Base)
+target_link_libraries(SeraEmulation PUBLIC GEMDataOHTStandard SeraBase B1PIO B1SEM B1GEM B1SECS2 B1Network B1Util B1Base)
 
 if(WIN32)
 	target_compile_definitions(SeraEmulation PRIVATE _CRT_SECURE_NO_WARNINGS)

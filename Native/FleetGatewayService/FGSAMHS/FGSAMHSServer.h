@@ -18,22 +18,31 @@
 
 #include <B1SEM/B1AMHSServer.h>
 
+#include <E1Base/E1Consts.h>
+
 #include <atomic>
+#include <map>
+#include <memory>
+
+namespace BnD {
+    class B1AMHSCarrierTransferState;
+}
 
 namespace Sera {
     class AMHSFleetGatewayService;
     //  the Host side of FGS: SECS/GEM items common to Sera. what each E153 state change reports is up to the derived class.
     class FGSAMHSServer : public B1AMHSServer {
     public:
-        FGSAMHSServer(AMHSFleetGatewayService* owner);
+        FGSAMHSServer(AMHSFleetGatewayService* owner, std::map<int64, std::shared_ptr<B1AMHSCarrierTransferState> >&& restoredTransfers);
         virtual ~FGSAMHSServer();
     private:
         AMHSFleetGatewayService* _owner;
         mutable std::atomic<int32> _dataID;
+        std::map<int64, std::shared_ptr<B1AMHSCarrierTransferState> > _restoredTransfers;    //  map<task_id, state>. moved to the repository at initialization.
     protected:
         std::shared_ptr<B1AMHSCarrierTransferStateRepository> implInitializeCarrierTransferStateRepository() final;
     protected:
-        void sendEventByCEID(int32 ceID, int64 taskID = -1);
+        void sendEventByCEID(int32 ceID, int64 taskID = Ella::E1Consts::ID_INVALID);
     public:
         B1SECS2DataDATAID nextDataID() const final;
         B1SECS2DataDRACK toDRACK(B1GEMReportRepository::RESULT result) const final;

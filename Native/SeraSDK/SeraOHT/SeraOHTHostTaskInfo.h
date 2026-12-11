@@ -18,13 +18,14 @@
 
 #include <B1Base/B1DataType.h>
 
+#include <E1Base/E1Consts.h>
 #include <E1Base/E1RedisHashmapObject.h>
 
 namespace Sera {
     //  the task log of FGS in the server AS: a transfer from the Host.
     class SeraOHTHostTaskInfo : public Ella::E1RedisHashmapObject {
     public:
-        SeraOHTHostTaskInfo(int64 taskID = -1);
+        SeraOHTHostTaskInfo(int64 taskID = Ella::E1Consts::ID_INVALID);
         virtual ~SeraOHTHostTaskInfo();
     protected:
         DataInt64 _taskID;
@@ -34,7 +35,7 @@ namespace Sera {
         DataInt32 _sourcePortID;
         DataInt32 _destPortID;
         DataString _commandID;
-        DataInt32 _siteWorkerID;        //  assigned OHT. 0 if none.
+        DataInt32 _siteWorkerID;        //  assigned OHT. E1Consts::ID_INVALID if none.
         DataInt32 _transferState;       //  B1AMHSSEM::TRANSFER_COMMAND_STATE.
         DataInt32 _resultCode;
         DataInt64 _receivedTime;

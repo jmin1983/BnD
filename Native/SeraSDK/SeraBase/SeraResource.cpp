@@ -15,11 +15,13 @@
 #include <B1Base/B1Archive.h>
 #include <B1Base/B1Archive.hpp>
 
+#include <E1Base/E1Consts.h>
+
 using namespace Sera;
 
 SeraResource::SeraResource()
     : B1Object()
-    , _resourceID("ResourceID", -1)
+    , _resourceID("ResourceID", Ella::E1Consts::ID_INVALID)
     , _capacity("Capacity", 0)
     , _parking("Parking", false)
     , _locationIDs("LocationIDs", std::vector<int32>())

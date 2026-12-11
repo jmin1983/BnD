@@ -10,6 +10,7 @@
 //
 
 #include "pch.h"
+#include "EmulatorOperator.h"
 #include "EquipmentEmulator.h"
 #include "EquipmentEmulatorServer.h"
 
@@ -18,6 +19,7 @@
 #include <B1Redic/B1RedisDirectClient.h>
 
 #include <E1Base/E1ConfFileReader.h>
+#include <E1Base/E1Consts.h>
 #include <E1Base/E1ProductIdentifier.h>
 #include <E1Service/E1RegisteredWorker.h>
 #include <E1Service/E1RegistrationList.h>
@@ -148,9 +150,9 @@ auto EquipmentEmulator::createWorkers() -> std::vector<EmulatorWorker>
         workers.push_back(std::move(worker));
     };
     using namespace SeraServiceFileName;
-    add(CONSTS_SERVER_SITE_WORKER_ID, E1ProductIdentifier::TYPE_UNKNOWN, E1ProductIdentifier::CONTROLLER_TYPE_UNKNOWN, -1,
+    add(CONSTS_SERVER_SITE_WORKER_ID, E1ProductIdentifier::TYPE_UNKNOWN, E1ProductIdentifier::CONTROLLER_TYPE_UNKNOWN, E1Consts::ID_INVALID,
         { &_serviceFileNameFAS, &_serviceFileNameFGS });
-    add(10, SeraProductIdentifier::SERA_TYPE_FIXED_WORKER, E1ProductIdentifier::CONTROLLER_TYPE_UNKNOWN, -1,
+    add(10, SeraProductIdentifier::SERA_TYPE_FIXED_WORKER, E1ProductIdentifier::CONTROLLER_TYPE_UNKNOWN, E1Consts::ID_INVALID,
         { &_serviceFileNameOAS, &_serviceFileNameOGS });
     const std::pair<int32, int32> ohts[] = { { 21, 13 }, { 22, 12 }, { 23, 11 } };
     for (const auto& oht : ohts) {
@@ -336,7 +338,7 @@ void EquipmentEmulator::sendVehicleStates()
         message.setNextLocationID(vehicle._nextLocationID);
         message.setFrontSensor(vehicle._frontSensor);
         std::vector<bool> signals;
-        if (vehicle._nextLocationID < 0 && _portEmulator->e84Signals(vehicle._locationID, &signals)) {
+        if (E1Consts::isValidID(vehicle._nextLocationID) != true && _portEmulator->e84Signals(vehicle._locationID, &signals)) {
             int32 bits = 0;
             for (size_t i = 0; i < signals.size(); ++i) {
                 if (signals[i]) {
@@ -408,7 +410,7 @@ void EquipmentEmulator::printState() const
     B1String line("vehicles:");
     for (const auto& vehiclePair : _ohtEmulator->vehicles()) {
         line.appendf(" OHT%d[L%d", vehiclePair.first, vehiclePair.second._locationID);
-        if (vehiclePair.second._nextLocationID >= 0) {
+        if (E1Consts::isValidID(vehiclePair.second._nextLocationID)) {
             line.appendf("->L%d", vehiclePair.second._nextLocationID);
         }
         line.append("]");
@@ -452,7 +454,7 @@ bool EquipmentEmulator::onMessageSeraOHTACSMsgE84SignalNtf(const SeraOHTACSMsgE8
         return true;
     }
     OHTEmulator::VehicleState vehicle;
-    if (_ohtEmulator->vehicleState(siteWorkerID, &vehicle) && vehicle._nextLocationID < 0) {
+    if (_ohtEmulator->vehicleState(siteWorkerID, &vehicle) && E1Consts::isValidID(vehicle._nextLocationID) != true) {
         _portEmulator->setE84Signal(vehicle._locationID, static_cast<B1E84SignalSequence::SIGNAL>(data.signal()), data.on());
     }
     return true;
@@ -461,7 +463,7 @@ bool EquipmentEmulator::onMessageSeraOHTACSMsgE84SignalNtf(const SeraOHTACSMsgE8
 void EquipmentEmulator::onVehicleConnected(int32 siteWorkerID)
 {
     for (const auto& worker : _workers) {
-        if (worker._siteWorkerID == siteWorkerID && worker._startLocationID >= 0) {
+        if (worker._siteWorkerID == siteWorkerID && E1Consts::isValidID(worker._startLocationID)) {
             if (_ohtEmulator->addVehicle(siteWorkerID, worker._startLocationID)) {
                 B1LOG("vehicle added: site_worker_id[%d], location_id[%d]", siteWorkerID, worker._startLocationID);
             }
@@ -510,15 +512,21 @@ void EquipmentEmulator::run()
         printf("running. Ctrl+C to stop.\n");
         fflush(stdout);
         int32 count = 0;
+        _operator = std::make_shared<EmulatorOperator>(adminPort(CONSTS_SERVER_SITE_WORKER_ID), CONSTS_ADMIN_PORT_BEGIN);
         while (g_stop != true) {
             B1Thread::sleep(CONSTS_MONITOR_INTERVAL);
             monitorServices();
+            _operator->process();
             if (0 == ++count % CONSTS_PRINT_INTERVAL) {
                 printState();
             }
         }
     }
     printf("stopping...\n");
+    if (_operator) {
+        _operator->stop();
+        _operator.reset();
+    }
     for (auto itr = _processes.rbegin(); itr != _processes.rend(); ++itr) {
         if (itr->_pid > 0) {
             B1SystemUtil::terminateProcess(itr->_pid);

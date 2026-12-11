@@ -20,12 +20,15 @@
 #include <B1SEM/B1AMHSCarrierTransferStateRepository.h>
 #include <B1SEM/B1AMHSStates.h>
 
+#include <E1Base/E1Consts.h>
+
 using namespace Sera;
 
-FGSAMHSServer::FGSAMHSServer(AMHSFleetGatewayService* owner)
+FGSAMHSServer::FGSAMHSServer(AMHSFleetGatewayService* owner, std::map<int64, std::shared_ptr<B1AMHSCarrierTransferState> >&& restoredTransfers)
     : B1AMHSServer(0, B1GEMConsts::COMM_STATE_ENABLED, B1GEMConsts::CONTROL_STATE_OFFLINE_HOST)
     , _owner(owner)
     , _dataID(0)
+    , _restoredTransfers(std::move(restoredTransfers))
 {
 }
 
@@ -36,7 +39,7 @@ FGSAMHSServer::~FGSAMHSServer()
 void FGSAMHSServer::sendEventByCEID(int32 ceID, int64 taskID)
 {
     const B1SECS2DataCEID secs2DataCEID(gemDataManager()->newDataNumber(B1SECS2DataBase::INDEX_CEID, ceID));
-    if (taskID < 0) {
+    if (Ella::E1Consts::isValidID(taskID) != true) {
         sendEvent(secs2DataCEID, B1GEMDataValueCondition());
     }
     else {
@@ -47,7 +50,7 @@ void FGSAMHSServer::sendEventByCEID(int32 ceID, int64 taskID)
 auto FGSAMHSServer::implInitializeCarrierTransferStateRepository() -> std::shared_ptr<B1AMHSCarrierTransferStateRepository>
 {
     auto repository = std::make_shared<B1AMHSCarrierTransferStateRepository>();
-    repository->initialize(std::map<int64, std::shared_ptr<B1AMHSCarrierTransferState> >(), this);
+    repository->initialize(std::move(_restoredTransfers), this);
     return repository;
 }
 

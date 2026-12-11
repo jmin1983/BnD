@@ -18,6 +18,7 @@
 #include "SeraOHTEmulMsgVehicleStateNtf.h"
 #include "SeraOHTFGSMsgTransferReq.h"
 #include "SeraOHTFGSMsgTransferRsp.h"
+#include "SeraOHTStateMsg.h"
 
 #include <B1Base/B1Archive.h>
 
@@ -51,6 +52,7 @@ bool SeraOHTMessageAnalyzer::implInitialize()
     INSERT_TABLE_VALUE(SeraOHTACSMsgMoveNtf);
     INSERT_TABLE_VALUE(SeraOHTACSMsgE84SignalNtf);
     INSERT_TABLE_VALUE(SeraOHTEmulMsgVehicleStateNtf);
+    INSERT_TABLE_VALUE(SeraOHTStateMsg);
 #undef INSERT_TABLE_VALUE
     return true;
 }
@@ -70,6 +72,7 @@ auto SeraOHTMessageAnalyzer::implAnalyzeMessage(int32 message, const B1Archive& 
         NOTIFY_LISTENER(SeraOHTACSMsgMoveNtf);
         NOTIFY_LISTENER(SeraOHTACSMsgE84SignalNtf);
         NOTIFY_LISTENER(SeraOHTEmulMsgVehicleStateNtf);
+        NOTIFY_LISTENER(SeraOHTStateMsg);
         default:
             break;
     }

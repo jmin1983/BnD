@@ -35,6 +35,7 @@ namespace Sera {
             MAKE_MSG_ENUM(SeraOHTACSMsgMoveNtf),
             MAKE_MSG_ENUM(SeraOHTACSMsgE84SignalNtf),
             MAKE_MSG_ENUM(SeraOHTEmulMsgVehicleStateNtf),
+            MAKE_MSG_ENUM(SeraOHTStateMsg),
             MSG_COUNTS,
         };
     protected:

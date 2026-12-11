@@ -14,14 +14,16 @@
 
 #include <B1Base/B1Archive.h>
 
+#include <E1Base/E1Consts.h>
+
 using namespace Sera;
 
 SeraOHTFGSMsgTransferReq::SeraOHTFGSMsgTransferReq()
     : E1BaseMessageReq(messageString().copy())
     , _commandID("CommandID", "")
     , _carrierID("CarrierID", "")
-    , _sourcePortID("SourcePortID", -1)
-    , _destPortID("DestPortID", -1)
+    , _sourcePortID("SourcePortID", Ella::E1Consts::ID_INVALID)
+    , _destPortID("DestPortID", Ella::E1Consts::ID_INVALID)
 {
 }
 

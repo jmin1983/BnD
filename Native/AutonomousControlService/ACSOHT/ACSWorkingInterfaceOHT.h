@@ -18,6 +18,8 @@
 
 #include <B1PIO/B1E84SignalSequence.h>
 
+#include <E1Base/E1Consts.h>
+
 #include <vector>
 
 namespace Sera {
@@ -27,7 +29,7 @@ namespace Sera {
         virtual ~ACSWorkingInterfaceOHT() {}
     public:
         struct State {
-            State() : _locationID(-1), _moving(false), _frontSensor(false) {}
+            State() : _locationID(Ella::E1Consts::ID_INVALID), _moving(false), _frontSensor(false) {}
             int32 _locationID;
             bool _moving;
             bool _frontSensor;

@@ -27,43 +27,13 @@
 #include <SeraOHT/SeraOHTFGSMsgTransferReq.h>
 #include <SeraOHT/SeraOHTFGSMsgTransferRsp.h>
 #include <SeraOHT/SeraOHTMessageAnalyzer.h>
+#include <SeraOHT/SeraOHTTaskRecovery.h>
 
 #include <algorithm>
+#include <vector>
 
 using namespace Ella;
 using namespace Sera;
-
-namespace {
-    int32 exitLocationID(const SeraLayout& layout, const SeraResource& resource)
-    {
-        const auto& locationIDs = resource.locationIDs();
-        for (int32 parkingLocationID : locationIDs) {
-            const SeraLocation* location = layout.findLocation(parkingLocationID);
-            if (nullptr == location) {
-                continue;
-            }
-            bool exit = true;
-            for (int32 nextLocationID : location->nextLocationIDs()) {
-                exit &= std::find(locationIDs.begin(), locationIDs.end(), nextLocationID) == locationIDs.end();
-            }
-            if (exit) {
-                return parkingLocationID;
-            }
-        }
-        return locationIDs.empty() ? -1 : locationIDs.back();
-    }
-
-    bool waitingBehindParkingExit(const SeraLayout& layout, int32 locationID)
-    {
-        for (int32 resourceID : layout.resourceIDsAt(locationID)) {
-            const SeraResource* resource = layout.findResource(resourceID);
-            if (resource && resource->isParking()) {
-                return exitLocationID(layout, *resource) != locationID;
-            }
-        }
-        return false;
-    }
-}
 
 OHTAutonomousControlService::OHTAutonomousControlService(std::shared_ptr<E1ProductIdentifier> productIdentifier, int32 version, B1String&& buildDate, B1String&& systemName,
                                                          int32 adminPort, std::shared_ptr<ACSWorkingInterfaceOHT> workingInterface)
@@ -72,18 +42,24 @@ OHTAutonomousControlService::OHTAutonomousControlService(std::shared_ptr<E1Produ
     , _workingInterface(workingInterface)
     , _productAnalyzer()
     , _driveLock()
-    , _destinationLocationID(-1)
-    , _parkingResourceID(-1)
+    , _destinationLocationID(E1Consts::ID_INVALID)
+    , _parkingResourceID(E1Consts::ID_INVALID)
     , _fullParkingTicks()
     , _transferFailed(false)
+    , _taskRecoveryChecked(false)
     , _transferCommandID()
     , _transferCarrierID()
-    , _transferSourcePortID(-1)
-    , _transferDestPortID(-1)
-    , _transferStep(0)
+    , _transferSourcePortID(E1Consts::ID_INVALID)
+    , _transferDestPortID(E1Consts::ID_INVALID)
+    , _transferStep(SeraOHTACSMsgTransferEventNtf::STEP_NONE)
+    , _finishedCommandID()
+    , _finishedCarrierID()
+    , _finishedResult(0)
     , _carrierOnBoard(false)
     , _e84Started(false)
     , _e84Sequence()
+    , _publishedState()
+    , _republishRequested(false)
 {
 }
 
@@ -101,24 +77,24 @@ void OHTAutonomousControlService::drive()
     if (nullptr == layout || epoch() <= 0 || state._moving) {
         return;
     }
-    int32 nextLocationID = -1;
+    int32 nextLocationID = E1Consts::ID_INVALID;
     {
         B1AutoLock al(_driveLock);
         if (state._locationID == _destinationLocationID) {
             B1LOG("arrived: location_id[%d]", _destinationLocationID);
-            _destinationLocationID = -1;
-            _parkingResourceID = -1;
+            _destinationLocationID = E1Consts::ID_INVALID;
+            _parkingResourceID = E1Consts::ID_INVALID;
         }
-        if (_destinationLocationID < 0 && _transferStep <= 0 && _transferFailed != true) {
+        if (E1Consts::isValidID(_destinationLocationID) != true && SeraOHTACSMsgTransferEventNtf::STEP_NONE == _transferStep && _transferFailed != true) {
             park(state._locationID, *layout);
         }
-        if (_destinationLocationID >= 0) {
+        if (E1Consts::isValidID(_destinationLocationID)) {
             std::vector<int32> path;
             int32 length = 0;
             if (layout->shortestPath(state._locationID, _destinationLocationID, &path, &length) != true || path.size() < 2) {
                 B1LOG("no path: location_id[%d], destination_location_id[%d]", state._locationID, _destinationLocationID);
-                _destinationLocationID = -1;
-                _parkingResourceID = -1;
+                _destinationLocationID = E1Consts::ID_INVALID;
+                _parkingResourceID = E1Consts::ID_INVALID;
             }
             else {
                 nextLocationID = path[1];
@@ -126,12 +102,12 @@ void OHTAutonomousControlService::drive()
         }
     }
     std::vector<int32> keptResourceIDs = layout->resourceIDsAt(state._locationID);
-    if (nextLocationID >= 0) {
+    if (E1Consts::isValidID(nextLocationID)) {
         auto next = layout->resourceIDsAt(nextLocationID);
         keptResourceIDs.insert(keptResourceIDs.end(), next.begin(), next.end());
     }
     returnPermitsExcept(keptResourceIDs);
-    if (nextLocationID < 0) {
+    if (E1Consts::isValidID(nextLocationID) != true) {
         return;
     }
     const auto held = heldPermits();
@@ -153,8 +129,8 @@ void OHTAutonomousControlService::park(int32 locationID, const SeraLayout& layou
     for (int32 resourceID : layout.resourceIDsAt(locationID)) {
         const SeraResource* resource = layout.findResource(resourceID);
         if (resource && resource->isParking()) {
-            const int32 exitID = exitLocationID(layout, *resource);
-            if (exitID >= 0 && exitID != locationID) {
+            const int32 exitID = layout.exitLocationID(*resource);
+            if (E1Consts::isValidID(exitID) && exitID != locationID) {
                 _destinationLocationID = exitID;
                 _parkingResourceID = resourceID;
             }
@@ -162,9 +138,9 @@ void OHTAutonomousControlService::park(int32 locationID, const SeraLayout& layou
         }
     }
     const uint64 now = B1TickUtil::currentTick();
-    int32 nearestLength = -1;
-    int32 nearestResourceID = -1;
-    int32 nearestDestinationID = -1;
+    int32 nearestLength = 0;
+    int32 nearestResourceID = E1Consts::ID_INVALID;
+    int32 nearestDestinationID = E1Consts::ID_INVALID;
     for (bool skipFull : { true, false }) {
         for (const auto& resource : layout.resources()) {
             if (resource.isParking() != true) {
@@ -174,23 +150,23 @@ void OHTAutonomousControlService::park(int32 locationID, const SeraLayout& layou
             if (skipFull && full != _fullParkingTicks.end() && now < full->second) {
                 continue;
             }
-            const int32 exitID = exitLocationID(layout, resource);
+            const int32 exitID = layout.exitLocationID(resource);
             std::vector<int32> path;
             int32 length = 0;
-            if (exitID < 0 || layout.shortestPath(locationID, exitID, &path, &length) != true) {
+            if (E1Consts::isValidID(exitID) != true || layout.shortestPath(locationID, exitID, &path, &length) != true) {
                 continue;
             }
-            if (nearestLength < 0 || length < nearestLength) {
+            if (E1Consts::isValidID(nearestResourceID) != true || length < nearestLength) {
                 nearestLength = length;
                 nearestResourceID = resource.resourceID();
                 nearestDestinationID = exitID;
             }
         }
-        if (nearestResourceID >= 0) {
+        if (E1Consts::isValidID(nearestResourceID)) {
             break;
         }
     }
-    if (nearestResourceID < 0) {
+    if (E1Consts::isValidID(nearestResourceID) != true) {
         return;
     }
     _destinationLocationID = nearestDestinationID;
@@ -206,10 +182,10 @@ void OHTAutonomousControlService::processTransfer()
     }
     auto layout = this->layout();
     B1AutoLock al(_driveLock);
-    if (_transferStep <= 0 || nullptr == layout) {
+    if (SeraOHTACSMsgTransferEventNtf::STEP_NONE == _transferStep || nullptr == layout) {
         return;
     }
-    const bool stopped = state._moving != true && _destinationLocationID < 0;
+    const bool stopped = state._moving != true && E1Consts::isValidID(_destinationLocationID) != true;
     switch (_transferStep) {
         case SeraOHTACSMsgTransferEventNtf::STEP_DEPARTED:
         case SeraOHTACSMsgTransferEventNtf::STEP_ACQUIRE_COMPLETED: {
@@ -345,20 +321,33 @@ void OHTAutonomousControlService::turnOffE84Signals()
 
 void OHTAutonomousControlService::finishTransfer(int32 result, int32 locationID)
 {
-    publishTransferEvent(SeraOHTACSMsgTransferEventNtf::STEP_TRANSFER_COMPLETED, result, -1, locationID);
+    publishTransferEvent(SeraOHTACSMsgTransferEventNtf::STEP_TRANSFER_COMPLETED, result, E1Consts::ID_INVALID, locationID);
     if (result != SeraOHTACSMsgTransferEventNtf::TRANSFER_RESULT_SUCCESS) {
-        turnOffE84Signals();
+        switch (result) {
+            case SeraOHTACSMsgTransferEventNtf::TRANSFER_RESULT_E84_TIMEOUT:
+            case SeraOHTACSMsgTransferEventNtf::TRANSFER_RESULT_INTERRUPTED:
+                break;
+            case SeraOHTACSMsgTransferEventNtf::TRANSFER_RESULT_E84_SIGNAL_INVALID:
+                setE84Signal(B1E84SignalSequence::SIGNAL_VALID, false);
+                break;
+            default:
+                turnOffE84Signals();
+                break;
+        }
         publishAlarm(ALARM_TRANSFER_FAILED, result);
-        _destinationLocationID = -1;
+        _destinationLocationID = E1Consts::ID_INVALID;
         _transferFailed = true;
     }
     _e84Sequence.resetSequence();
     _e84Started = false;
+    _finishedCommandID = _transferCommandID.copy();
+    _finishedCarrierID = _transferCarrierID.copy();
+    _finishedResult = result;
     _transferCommandID.clear();
     _transferCarrierID.clear();
-    _transferSourcePortID = -1;
-    _transferDestPortID = -1;
-    _transferStep = 0;
+    _transferSourcePortID = E1Consts::ID_INVALID;
+    _transferDestPortID = E1Consts::ID_INVALID;
+    _transferStep = SeraOHTACSMsgTransferEventNtf::STEP_NONE;
 }
 
 void OHTAutonomousControlService::publishTransferEvent(int32 step, int32 result, int32 portID, int32 locationID)
@@ -376,11 +365,111 @@ void OHTAutonomousControlService::publishTransferEvent(int32 step, int32 result,
     B1Time::getCurrentTime(&second, &microsecond);
     ntf.setTime(second);
     ntf.setMicrosecond(microsecond);
+    writeTaskRecovery(step, result);
     if (publishEventMessage(ntf) != true) {
         B1LOG("publish transfer event failed: %s", ntf.toString().cString());
         return;
     }
     B1LOG("transfer event: %s", ntf.toString().cString());
+}
+
+void OHTAutonomousControlService::republishTransferCompleted(int32 locationID)
+{
+    SeraOHTACSMsgTransferEventNtf ntf;
+    ntf.setSerialNumber(generateSerialNumber());
+    ntf.setCommandID(_finishedCommandID.copy());
+    ntf.setStep(SeraOHTACSMsgTransferEventNtf::STEP_TRANSFER_COMPLETED);
+    ntf.setResult(_finishedResult);
+    ntf.setCarrierID(_finishedCarrierID.copy());
+    ntf.setPortID(E1Consts::ID_INVALID);
+    ntf.setLocationID(locationID);
+    int64 second = 0;
+    int32 microsecond = 0;
+    B1Time::getCurrentTime(&second, &microsecond);
+    ntf.setTime(second);
+    ntf.setMicrosecond(microsecond);
+    if (publishEventMessage(ntf) != true) {
+        B1LOG("publish transfer event failed: %s", ntf.toString().cString());
+        return;
+    }
+    B1LOG("transfer event again: %s", ntf.toString().cString());
+}
+
+void OHTAutonomousControlService::writeTaskRecovery(int32 step, int32 result)
+{
+    SeraOHTTaskRecovery recovery;
+    recovery.setCommandID(_transferCommandID.copy());
+    recovery.setCarrierID(_transferCarrierID.copy());
+    recovery.setSourcePortID(_transferSourcePortID);
+    recovery.setDestPortID(_transferDestPortID);
+    recovery.setStep(step);
+    recovery.setCarrierOnBoard(_carrierOnBoard);
+    recovery.setResult(result);
+    if (recovery.writeToRedisNow(redisDirectClient()) != true) {
+        B1LOG("write Task Recovery failed: step[%d]", step);
+    }
+}
+
+void OHTAutonomousControlService::recoverTask()
+{
+    ACSWorkingInterfaceOHT::State state;
+    if (epoch() <= 0 || _workingInterface->state(&state) != true) {
+        return;
+    }
+    SeraOHTTaskRecovery recovery;
+    const bool found = recovery.readFromRedis(redisDirectClient()) && recovery.commandID().isEmpty() != true;
+    B1AutoLock al(_driveLock);
+    if (found && SeraOHTACSMsgTransferEventNtf::STEP_TRANSFER_COMPLETED == recovery.step()) {
+        _finishedCommandID = recovery.commandID().copy();
+        _finishedCarrierID = recovery.carrierID().copy();
+        _finishedResult = recovery.result();
+        _carrierOnBoard = recovery.isCarrierOnBoard();
+    }
+    else if (found) {
+        B1LOG("Task Recovery found: not continued: command_id[%s], step[%d], carrier_on_board[%d]",
+              recovery.commandID().cString(), recovery.step(), recovery.isCarrierOnBoard() ? 1 : 0);
+        _transferCommandID = recovery.commandID().copy();
+        _transferCarrierID = recovery.carrierID().copy();
+        _transferSourcePortID = recovery.sourcePortID();
+        _transferDestPortID = recovery.destPortID();
+        _carrierOnBoard = recovery.isCarrierOnBoard();
+        finishTransfer(SeraOHTACSMsgTransferEventNtf::TRANSFER_RESULT_INTERRUPTED, state._locationID);
+    }
+    _taskRecoveryChecked = true;
+}
+
+void OHTAutonomousControlService::publishOHTState()
+{
+    ACSWorkingInterfaceOHT::State workingState;
+    if (_workingInterface->state(&workingState) != true) {
+        return;
+    }
+    SeraOHTState state;
+    state.setLocationID(workingState._locationID);
+    {
+        B1AutoLock al(_driveLock);
+        if (_taskRecoveryChecked != true) {
+            state.setState(SeraOHTState::ZONE_STATE_UNKNOWN);
+        }
+        else {
+            state.setState(_transferFailed ? SeraOHTState::ZONE_STATE_OUT_OF_SERVICE : SeraOHTState::ZONE_STATE_IN_SERVICE);
+        }
+        state.setCommandID(_transferCommandID.copy());
+        state.setTransferStep(_transferStep);
+        state.setCarrierID(_transferStep != SeraOHTACSMsgTransferEventNtf::STEP_NONE ? _transferCarrierID.copy() : _carrierOnBoard ? _finishedCarrierID.copy() : B1String());
+    }
+    if (_republishRequested.exchange(false) != true && state == _publishedState) {
+        return;
+    }
+    if (state.writeToRedis(redisDirectClient()) != true || publishState(state) != true) {
+        B1LOG("publish OHT state failed: state[%d], location_id[%d]", state.state(), state.locationID());
+        return;
+    }
+    _publishedState.setState(state.state());
+    _publishedState.setLocationID(state.locationID());
+    _publishedState.setCommandID(state.commandID().copy());
+    _publishedState.setTransferStep(state.transferStep());
+    _publishedState.setCarrierID(state.carrierID().copy());
 }
 
 bool OHTAutonomousControlService::onMessageSeraOHTFGSMsgTransferReq(const SeraOHTFGSMsgTransferReq& data, int32 siteWorkerID, uint32 requestNumber)
@@ -404,9 +493,6 @@ bool OHTAutonomousControlService::implCurrentResourceIDs(std::vector<int32>* res
     if (nullptr == layout || _workingInterface->state(&state) != true) {
         return false;
     }
-    if (state._moving) {
-        B1LOG("roll call while moving: claims the current Location only");
-    }
     *resourceIDs = layout->resourceIDsAt(state._locationID);
     B1LOG("current resources: location_id[%d], resources[%u]", state._locationID, static_cast<uint32>(resourceIDs->size()));
     return true;
@@ -418,22 +504,30 @@ void OHTAutonomousControlService::implOnPermitResult(const std::vector<int32>& r
         return;
     }
     B1AutoLock al(_driveLock);
-    if (_parkingResourceID < 0 || std::find(resourceIDs.begin(), resourceIDs.end(), _parkingResourceID) == resourceIDs.end()) {
+    if (E1Consts::isValidID(_parkingResourceID) != true || std::find(resourceIDs.begin(), resourceIDs.end(), _parkingResourceID) == resourceIDs.end()) {
         return;
     }
     B1LOG("parking full: resource_id[%d]", _parkingResourceID);
     _fullParkingTicks[_parkingResourceID] = B1TickUtil::currentTick() + CONSTS_PARKING_FULL_INTERVAL;
-    _destinationLocationID = -1;
-    _parkingResourceID = -1;
+    _destinationLocationID = E1Consts::ID_INVALID;
+    _parkingResourceID = E1Consts::ID_INVALID;
 }
 
 bool OHTAutonomousControlService::implOnAlarmClearReq(int32 code, int64 serialNumber)
 {
     if (ALARM_TRANSFER_FAILED == code) {
         B1AutoLock al(_driveLock);
+        turnOffE84Signals();
+        _e84Sequence.resetSequence();
+        _e84Started = false;
         _transferFailed = false;
     }
     return true;
+}
+
+void OHTAutonomousControlService::implRepublish()
+{
+    _republishRequested = true;
 }
 
 void OHTAutonomousControlService::implOnRecvMessagePublish(const B1String& channel, const B1String& message)
@@ -449,7 +543,10 @@ bool OHTAutonomousControlService::implStart()
     if (_productAnalyzer->initialize() != true) {
         return false;
     }
-    B1E84SignalSequence::initTimeoutValues(std::vector<uint32>(B1E84SignalSequence::TIMEOUT_COUNTS, CONSTS_E84_TIMEOUT));
+    std::vector<uint32> e84Timeouts(B1E84SignalSequence::TIMEOUT_COUNTS, CONSTS_E84_TIMEOUT);
+    e84Timeouts[B1E84SignalSequence::TIMEOUT_TP3] = CONSTS_E84_TRANSFER_TIMEOUT;
+    e84Timeouts[B1E84SignalSequence::TIMEOUT_TP4] = CONSTS_E84_TRANSFER_TIMEOUT;
+    B1E84SignalSequence::initTimeoutValues(e84Timeouts);
     if (_workingInterface->initialize() != true) {
         B1LOG("initialize working interface failed");
         return false;
@@ -460,8 +557,14 @@ bool OHTAutonomousControlService::implStart()
 bool OHTAutonomousControlService::implWorking()
 {
     const bool result = BaseAutonomousControlService::implWorking();
-    drive();
-    processTransfer();
+    if (_taskRecoveryChecked != true) {
+        recoverTask();
+    }
+    else {
+        drive();
+        processTransfer();
+    }
+    publishOHTState();
     return result;
 }
 
@@ -499,8 +602,20 @@ int32 OHTAutonomousControlService::transfer(const SeraOHTFGSMsgTransferReq& req)
         return SeraOHTFGSMsgTransferRsp::RESULT_NOT_IN_SERVICE;
     }
     B1AutoLock al(_driveLock);
-    if (_transferStep > 0) {
-        return _transferCommandID == req.commandID() ? SeraOHTFGSMsgTransferRsp::RESULT_SUCCESS : SeraOHTFGSMsgTransferRsp::RESULT_BUSY;
+    if (_transferStep != SeraOHTACSMsgTransferEventNtf::STEP_NONE) {
+        if (_transferCommandID == req.commandID()) {
+            return SeraOHTFGSMsgTransferRsp::RESULT_SUCCESS;
+        }
+        return SeraOHTFGSMsgTransferRsp::RESULT_BUSY;
+    }
+    if (_taskRecoveryChecked != true) {
+        return SeraOHTFGSMsgTransferRsp::RESULT_NOT_IN_SERVICE;
+    }
+    if (_finishedCommandID.isEmpty() != true && _finishedCommandID == req.commandID()) {
+        ACSWorkingInterfaceOHT::State finishedState;
+        _workingInterface->state(&finishedState);
+        republishTransferCompleted(finishedState._locationID);
+        return SeraOHTFGSMsgTransferRsp::RESULT_SUCCESS;
     }
     if (_transferFailed) {
         return SeraOHTFGSMsgTransferRsp::RESULT_NOT_IN_SERVICE;
@@ -513,17 +628,23 @@ int32 OHTAutonomousControlService::transfer(const SeraOHTFGSMsgTransferReq& req)
         return SeraOHTFGSMsgTransferRsp::RESULT_UNKNOWN_PORT;
     }
     ACSWorkingInterfaceOHT::State state;
-    if (_workingInterface->state(&state) != true || _parkingResourceID >= 0 || waitingBehindParkingExit(*layout, state._locationID)) {
+    if (_workingInterface->state(&state) != true || layout->waitingBehindParkingExit(state._locationID)) {
         return SeraOHTFGSMsgTransferRsp::RESULT_BUSY;
     }
+    for (const auto& held : heldPermits()) {
+        const SeraResource* resource = layout->findResource(held.first);
+        if (resource && resource->isParking() && layout->exitLocationID(*resource) != state._locationID) {
+            return SeraOHTFGSMsgTransferRsp::RESULT_BUSY;   //  entering the Parking resource.
+        }
+    }
+    _parkingResourceID = E1Consts::ID_INVALID;
     _transferCommandID = req.commandID().copy();
     _transferCarrierID = req.carrierID().copy();
     _transferSourcePortID = req.sourcePortID();
     _transferDestPortID = req.destPortID();
     _transferStep = SeraOHTACSMsgTransferEventNtf::STEP_DEPARTED;
     _destinationLocationID = sourcePort->locationID();
-    _parkingResourceID = -1;
-    publishTransferEvent(_transferStep, 0, -1, state._locationID);
+    publishTransferEvent(_transferStep, SeraOHTACSMsgTransferEventNtf::TRANSFER_RESULT_SUCCESS, E1Consts::ID_INVALID, state._locationID);
     return SeraOHTFGSMsgTransferRsp::RESULT_SUCCESS;
 }
 

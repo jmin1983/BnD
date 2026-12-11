@@ -14,6 +14,9 @@
 
 #include <B1Base/B1Archive.h>
 
+#include <E1Base/E1Consts.h>
+
+using namespace Ella;
 using namespace Sera;
 
 SeraOHTHostTaskInfo::SeraOHTHostTaskInfo(int64 taskID)
@@ -23,11 +26,11 @@ SeraOHTHostTaskInfo::SeraOHTHostTaskInfo(int64 taskID)
     , _hostCommandID("HostCommandID", "")
     , _priority("Priority", 0)
     , _carrierID("CarrierID", "")
-    , _sourcePortID("SourcePortID", -1)
-    , _destPortID("DestPortID", -1)
+    , _sourcePortID("SourcePortID", E1Consts::ID_INVALID)
+    , _destPortID("DestPortID", E1Consts::ID_INVALID)
     , _commandID("CommandID", "")
-    , _siteWorkerID("SiteWorkerID", 0)
-    , _transferState("TransferState", -1)
+    , _siteWorkerID("SiteWorkerID", E1Consts::ID_INVALID)
+    , _transferState("TransferState", E1Consts::ID_INVALID)
     , _resultCode("ResultCode", 0)
     , _receivedTime("ReceivedTime", 0)
     , _receivedMicrosecond("ReceivedMicrosecond", 0)

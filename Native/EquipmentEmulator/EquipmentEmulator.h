@@ -28,6 +28,7 @@
 #include <vector>
 
 namespace Sera {
+    class EmulatorOperator;
     class EquipmentEmulatorServer;
     class OHTEmulator;
     class PortEmulator;
@@ -74,6 +75,7 @@ namespace Sera {
         std::shared_ptr<PortEmulator> _portEmulator;
         std::shared_ptr<SeraOHTMessageAnalyzer> _analyzer;
         std::shared_ptr<EquipmentEmulatorServer> _server;
+        std::shared_ptr<EmulatorOperator> _operator;
         std::atomic<bool> _running;
         std::thread _stateThread;
     private:

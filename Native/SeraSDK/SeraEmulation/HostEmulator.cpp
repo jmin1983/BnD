@@ -21,6 +21,8 @@
 #include <B1SEM/B1AMHSClient.h>
 #include <B1SEM/B1AMHSClientSession.h>
 
+#include <E1Base/E1Consts.h>
+
 #include <GEMDataOHTStandard/OHTAMHSDataDictionaryStandard.h>
 
 using namespace Sera;
@@ -72,7 +74,7 @@ namespace {
     private:
         int64 number(const B1SECS2Data* data) const
         {
-            int64 value = -1;
+            int64 value = Ella::E1Consts::ID_INVALID;
             B1GEMDataManager::toNumber(data, &value);
             return value;
         }
@@ -157,6 +159,9 @@ namespace {
             if (OHT_STANDARD::CEID_TRANSFER_COMPLETED == ceIDValue && texts.size() == sizeof(TRANSFER_REPORT_VIDS) / sizeof(TRANSFER_REPORT_VIDS[0])) {
                 _owner->setTransferResult(texts[0], atoi(texts[3].cString()));
             }
+            else if (OHT_STANDARD::CEID_TRANSFERRING == ceIDValue && texts.empty() != true) {
+                _owner->setCarrierAcquired(texts[0]);
+            }
         }
     };
 
@@ -175,6 +180,7 @@ HostEmulator::HostEmulator()
     , _lock()
     , _ready(false)
     , _transferResults()
+    , _acquiredCommandIDs()
 {
 }
 
@@ -230,6 +236,18 @@ bool HostEmulator::transferResult(const B1String& commandID, int32* resultCode) 
     }
     *resultCode = itr->second;
     return true;
+}
+
+bool HostEmulator::isCarrierAcquired(const B1String& commandID) const
+{
+    B1AutoLock al(_lock);
+    return _acquiredCommandIDs.find(commandID) != _acquiredCommandIDs.end();
+}
+
+void HostEmulator::setCarrierAcquired(const B1String& commandID)
+{
+    B1AutoLock al(_lock);
+    _acquiredCommandIDs.insert(commandID.copy());
 }
 
 void HostEmulator::setReady()

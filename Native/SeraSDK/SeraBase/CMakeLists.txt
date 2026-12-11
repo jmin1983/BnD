@@ -31,6 +31,8 @@ target_include_directories(SeraBase
 		$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../E1>
 )
 
+target_link_libraries(SeraBase PUBLIC E1Message E1Base B1Path B1Base)
+
 if(WIN32)
 	target_compile_definitions(SeraBase PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()

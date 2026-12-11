@@ -17,6 +17,8 @@
 #include <B1Base/B1Archive.hpp>
 #include <B1Path/B1PathGraph.h>
 
+#include <E1Base/E1Consts.h>
+
 #include <algorithm>
 #include <list>
 #include <set>
@@ -158,7 +160,7 @@ const SeraPort* SeraLayout::findPortByName(const B1String& portName) const
 int32 SeraLayout::resourceCapacity(int32 resourceID) const
 {
     const SeraResource* resource = findResource(resourceID);
-    return resource ? resource->capacity() : -1;
+    return resource ? resource->capacity() : static_cast<int32>(E1Consts::RESOURCE_CAPACITY_UNKNOWN);
 }
 
 std::vector<int32> SeraLayout::resourceIDsAt(int32 locationID) const
@@ -171,6 +173,36 @@ std::vector<int32> SeraLayout::resourceIDsAt(int32 locationID) const
         }
     }
     return result;
+}
+
+int32 SeraLayout::exitLocationID(const SeraResource& resource) const
+{
+    const auto& locationIDs = resource.locationIDs();
+    for (int32 parkingLocationID : locationIDs) {
+        const SeraLocation* location = findLocation(parkingLocationID);
+        if (nullptr == location) {
+            continue;
+        }
+        bool exit = true;
+        for (int32 nextLocationID : location->nextLocationIDs()) {
+            exit &= std::find(locationIDs.begin(), locationIDs.end(), nextLocationID) == locationIDs.end();
+        }
+        if (exit) {
+            return parkingLocationID;
+        }
+    }
+    return locationIDs.empty() ? static_cast<int32>(E1Consts::ID_INVALID) : locationIDs.back();
+}
+
+bool SeraLayout::waitingBehindParkingExit(int32 locationID) const
+{
+    for (int32 resourceID : resourceIDsAt(locationID)) {
+        const SeraResource* resource = findResource(resourceID);
+        if (resource && resource->isParking()) {
+            return exitLocationID(*resource) != locationID;
+        }
+    }
+    return false;
 }
 
 bool SeraLayout::shortestPath(int32 locationIDFrom, int32 locationIDTo, std::vector<int32>* path, int32* length) const

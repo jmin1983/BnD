@@ -30,13 +30,17 @@ using namespace Sera;
 namespace {
     enum CONSTS {
         CONSTS_READY_TIMEOUT = 10000,
-        CONSTS_TRANSFER_TIMEOUT = 120000,
+        CONSTS_TRANSFER_PRIORITY = 5,
+        CONSTS_RESULT_CODE_SUCCESS = 0,
         CONSTS_CHECK_INTERVAL = 500,
     };
-    struct Transfer {
+    struct Carrier {
         B1String _carrierID;
-        B1String _sourcePort;
-        B1String _destPort;
+        B1String _ports[2];
+        int32 _portIndex;       //  the port the carrier is at.
+        bool _lost;             //  left on a vehicle by a failed transfer: no more transfer.
+        B1String _commandID;    //  the transfer not completed yet.
+        uint64 _sentTick;
     };
     std::atomic<bool> g_stop(false);
 
@@ -64,7 +68,7 @@ namespace {
     }
 }
 
-//  a virtual Host for the emulator: two transfers at once, crossing the merge, then the reverse ones, again and again.
+//  a virtual Host for the emulator: every carrier goes back and forth between its two ports, crossing the merge. the next transfer of a carrier starts from the port it is at.
 int32 main(int32 argc, char* argv[])
 {
 #if defined(_WIN32) && defined(_DEBUG)
@@ -79,38 +83,42 @@ int32 main(int32 argc, char* argv[])
     }
     printf("host ready\n");
     fflush(stdout);
-    const Transfer rounds[2][2] = {
-        { { "CARRIER01", "P01", "P02" }, { "CARRIER03", "P03", "P04" } },
-        { { "CARRIER01", "P02", "P01" }, { "CARRIER03", "P04", "P03" } },
+    Carrier carriers[] = {
+        { "CARRIER01", { "P01", "P02" }, 0, false, "", 0 },
+        { "CARRIER03", { "P03", "P04" }, 0, false, "", 0 },
     };
     int32 commandNumber = 0;
-    for (int32 round = 0; g_stop != true; ++round) {
-        std::vector<B1String> commandIDs;
-        for (const auto& transfer : rounds[round % 2]) {
-            B1String commandID = B1String::formatAs("HCMD%05d", ++commandNumber);
-            const bool sent = host.transfer(commandID, transfer._carrierID, transfer._sourcePort, transfer._destPort, 5);
-            printf("transfer %s %s %s->%s sent[%d]\n", commandID.cString(), transfer._carrierID.cString(), transfer._sourcePort.cString(), transfer._destPort.cString(), sent ? 1 : 0);
-            commandIDs.push_back(std::move(commandID));
+    while (g_stop != true) {
+        for (auto& carrier : carriers) {
+            if (carrier._lost) {
+                continue;
+            }
+            const B1String& sourcePort = carrier._ports[carrier._portIndex];
+            const B1String& destPort = carrier._ports[1 - carrier._portIndex];
+            if (carrier._commandID.isEmpty()) {
+                carrier._commandID = B1String::formatAs("HCMD%05d", ++commandNumber);
+                carrier._sentTick = B1TickUtil::currentTick();
+                const bool sent = host.transfer(carrier._commandID, carrier._carrierID, sourcePort, destPort, CONSTS_TRANSFER_PRIORITY);
+                printf("transfer %s %s %s->%s sent[%d]\n", carrier._commandID.cString(), carrier._carrierID.cString(), sourcePort.cString(), destPort.cString(), sent ? 1 : 0);
+                continue;
+            }
+            int32 resultCode = 0;
+            if (host.transferResult(carrier._commandID, &resultCode) != true) {
+                continue;
+            }
+            printf("transfer %s completed: result_code[%d], %.1fs\n", carrier._commandID.cString(), resultCode,
+                   B1TickUtil::diffTick(carrier._sentTick, B1TickUtil::currentTick()) / 1000.0);
+            if (CONSTS_RESULT_CODE_SUCCESS == resultCode) {
+                carrier._portIndex = 1 - carrier._portIndex;
+            }
+            else if (host.isCarrierAcquired(carrier._commandID)) {
+                carrier._lost = true;
+                printf("carrier %s is left on a vehicle: no more transfer\n", carrier._carrierID.cString());
+            }
+            carrier._commandID.clear();
         }
         fflush(stdout);
-        const uint64 begin = B1TickUtil::currentTick();
-        while (g_stop != true && commandIDs.empty() != true && B1TickUtil::diffTick(begin, B1TickUtil::currentTick()) < CONSTS_TRANSFER_TIMEOUT) {
-            for (auto itr = commandIDs.begin(); itr != commandIDs.end();) {
-                int32 resultCode = 0;
-                if (host.transferResult(*itr, &resultCode)) {
-                    printf("transfer %s completed: result_code[%d], %.1fs\n", itr->cString(), resultCode, B1TickUtil::diffTick(begin, B1TickUtil::currentTick()) / 1000.0);
-                    fflush(stdout);
-                    itr = commandIDs.erase(itr);
-                }
-                else {
-                    ++itr;
-                }
-            }
-            B1Thread::sleep(CONSTS_CHECK_INTERVAL);
-        }
-        for (const auto& commandID : commandIDs) {
-            printf("transfer %s not completed\n", commandID.cString());
-        }
+        B1Thread::sleep(CONSTS_CHECK_INTERVAL);
     }
     host.stop();
     return 0;

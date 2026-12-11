@@ -15,11 +15,13 @@
 #include <B1Base/B1Archive.h>
 #include <B1Base/B1Archive.hpp>
 
+#include <E1Base/E1Consts.h>
+
 using namespace Sera;
 
 SeraLocation::SeraLocation()
     : B1Object()
-    , _locationID("LocationID", -1)
+    , _locationID("LocationID", Ella::E1Consts::ID_INVALID)
     , _length("Length", 0)
     , _nextLocationIDs("NextLocationIDs", std::vector<int32>())
     , _points("Points", std::vector<SeraPoint>())

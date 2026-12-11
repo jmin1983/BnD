@@ -19,6 +19,8 @@
 #include <B1Base/B1Lock.h>
 #include <B1PIO/B1E84SignalSequence.h>
 
+#include <E1Base/E1Consts.h>
+
 #include <atomic>
 #include <map>
 #include <memory>
@@ -40,7 +42,7 @@ namespace Sera {
             CONSTS_HANDOFF_TIME = 1000,
         };
         struct PortState {
-            PortState() : _locationID(-1), _carrierPresent(false), _isLoadingSequence(false), _handoffEndTick(0), _sequence() {}
+            PortState() : _locationID(Ella::E1Consts::ID_INVALID), _carrierPresent(false), _isLoadingSequence(false), _handoffEndTick(0), _sequence() {}
             int32 _locationID;
             bool _carrierPresent;
             bool _isLoadingSequence;

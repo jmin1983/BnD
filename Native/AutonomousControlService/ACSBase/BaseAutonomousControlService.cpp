@@ -52,7 +52,7 @@ BaseAutonomousControlService::BaseAutonomousControlService(std::shared_ptr<E1Pro
     , _leaderAddress()
     , _epoch(0)
     , _heldPermits()
-    , _permitRequestNumber(0)
+    , _permitRequestNumber(E1BaseProtocol::REQUEST_NUMBER_NONE)
     , _permitResourceIDs()
     , _nextPermitRequestTick(0)
     , _nextSiteInfoCheckTick(0)
@@ -86,6 +86,7 @@ void BaseAutonomousControlService::checkSiteInfo()
         }
     }
     bool connect = false;
+    bool epochChanged = false;
     {
         B1AutoLock al(_leaderLock);
         if (hasLayout && (nullptr == _layout || _layout->version() != layout->version())) {
@@ -95,6 +96,7 @@ void BaseAutonomousControlService::checkSiteInfo()
         if (_epoch != config.epoch()) {
             B1LOG("epoch: %d -> %d", _epoch, config.epoch());
             _epoch = config.epoch();
+            epochChanged = true;
         }
         if (leaderAddress.isEmpty() != true && leaderAddress != _leaderAddress) {
             _leaderAddress = leaderAddress.copy();
@@ -104,6 +106,9 @@ void BaseAutonomousControlService::checkSiteInfo()
     if (connect) {
         B1LOG("connect to the active leader: address[%s]", leaderAddress.cString());
         _oasClient->connect(leaderAddress, E1Consts::PORT_OAS, CONSTS_LEADER_HANDLE_ID);
+    }
+    else if (epochChanged) {
+        requestHeldPermits();
     }
 }
 
@@ -147,7 +152,7 @@ void BaseAutonomousControlService::onClientSessionRequestResult(int32 handleID, 
     B1AutoLock al(_leaderLock);
     if (requestNumber == _permitRequestNumber) {
         B1LOG("permit request failed: result[%d]", result);
-        _permitRequestNumber = 0;
+        _permitRequestNumber = E1BaseProtocol::REQUEST_NUMBER_NONE;
         _permitResourceIDs.clear();
         _nextPermitRequestTick = B1TickUtil::currentTick() + CONSTS_PERMIT_RETRY_INTERVAL;
     }
@@ -162,6 +167,11 @@ bool BaseAutonomousControlService::onMessageE1OASMsgRollCallReq(const E1OASMsgRo
     }
     else {
         B1AutoLock al(_leaderLock);
+        for (const auto& permit : _heldPermits) {
+            if (std::find(resourceIDs.begin(), resourceIDs.end(), permit.first) == resourceIDs.end()) {
+                resourceIDs.push_back(permit.first);
+            }
+        }
         _heldPermits.clear();
         rsp.setResult(E1OASMsgRollCallRsp::RESULT_SUCCESS);
     }
@@ -186,7 +196,7 @@ bool BaseAutonomousControlService::onMessageE1ACSMsgPermitRsp(const E1ACSMsgPerm
         if (requestNumber != _permitRequestNumber) {
             return true;
         }
-        _permitRequestNumber = 0;
+        _permitRequestNumber = E1BaseProtocol::REQUEST_NUMBER_NONE;
         resourceIDs.swap(_permitResourceIDs);
         if (data.isSuccess()) {
             for (const auto& permit : data.permits()) {
@@ -209,6 +219,8 @@ bool BaseAutonomousControlService::onMessageE1ACSMsgPermitReturnRsp(const E1ACSM
 {
     if (data.isSuccess() != true) {
         B1LOG("permit return failed: result[%d]", data.result());
+        B1AutoLock al(_leaderLock);
+        _nextSiteInfoCheckTick = 0;
     }
     return true;
 }
@@ -283,14 +295,14 @@ int32 BaseAutonomousControlService::epoch() const
 bool BaseAutonomousControlService::requestPermits(std::vector<int32>&& resourceIDs)
 {
     B1AutoLock al(_leaderLock);
-    if (_permitRequestNumber != 0 || B1TickUtil::currentTick() < _nextPermitRequestTick) {
+    if (E1BaseProtocol::isValidRequestNumber(_permitRequestNumber) || B1TickUtil::currentTick() < _nextPermitRequestTick) {
         return false;
     }
     E1ACSMsgPermitReq req;
     req.setEpoch(_epoch);
     req.setResourceIDs(std::vector<int32>(resourceIDs));
     _permitRequestNumber = _oasClient->sendPermitReq(CONSTS_LEADER_HANDLE_ID, req, CONSTS_REQUEST_TIMEOUT);
-    if (0 == _permitRequestNumber) {
+    if (E1BaseProtocol::isValidRequestNumber(_permitRequestNumber) != true) {
         _nextPermitRequestTick = B1TickUtil::currentTick() + CONSTS_PERMIT_RETRY_INTERVAL;
         return false;
     }
@@ -303,7 +315,7 @@ void BaseAutonomousControlService::returnPermitsExcept(const std::vector<int32>&
     E1ACSMsgPermitReturnReq req;
     {
         B1AutoLock al(_leaderLock);
-        if (_permitRequestNumber != 0) {
+        if (E1BaseProtocol::isValidRequestNumber(_permitRequestNumber)) {
             return;
         }
         for (auto itr = _heldPermits.begin(); itr != _heldPermits.end();) {

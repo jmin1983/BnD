@@ -15,6 +15,8 @@
 
 #include <B1Base/B1TickUtil.h>
 
+#include <E1Base/E1Consts.h>
+
 #include <SeraBase/SeraConsts.h>
 #include <SeraOHT/SeraOHTACSMsgE84SignalNtf.h>
 #include <SeraOHT/SeraOHTACSMsgMoveNtf.h>
@@ -36,8 +38,8 @@ ACSWorkingInterfaceOHTEmul::ACSWorkingInterfaceOHTEmul(B1String&& emulatorAddres
     , _analyzer()
     , _lock()
     , _stateReceived(false)
-    , _locationID(-1)
-    , _nextLocationID(-1)
+    , _locationID(E1Consts::ID_INVALID)
+    , _nextLocationID(E1Consts::ID_INVALID)
     , _frontSensor(false)
     , _portFound(false)
     , _e84Signals(0)
@@ -69,7 +71,7 @@ bool ACSWorkingInterfaceOHTEmul::isActiveSignal(int32 signal)
 
 bool ACSWorkingInterfaceOHTEmul::isMovingNoLock() const
 {
-    return _nextLocationID >= 0 || (_moveSentTick > 0 && B1TickUtil::diffTick(_moveSentTick, B1TickUtil::currentTick()) < CONSTS_MOVE_WAITING_TIME);
+    return E1Consts::isValidID(_nextLocationID) || (_moveSentTick > 0 && B1TickUtil::diffTick(_moveSentTick, B1TickUtil::currentTick()) < CONSTS_MOVE_WAITING_TIME);
 }
 
 void ACSWorkingInterfaceOHTEmul::onClientSessionDisconnected(int32 handleID)

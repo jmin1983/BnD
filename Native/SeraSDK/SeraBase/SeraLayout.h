@@ -62,6 +62,8 @@ namespace Sera {
         const SeraPort* findPortByName(const B1String& portName) const;
         int32 resourceCapacity(int32 resourceID) const;    //  -1 if the resource is unknown.
         std::vector<int32> resourceIDsAt(int32 locationID) const;
+        int32 exitLocationID(const SeraResource& resource) const;  //  the Location of the resource whose next Locations are all outside it. -1 if none.
+        bool waitingBehindParkingExit(int32 locationID) const;      //  in a Parking resource but not at its exit.
         //  a Parking resource is not passed through unless from or to is in it.
         bool shortestPath(int32 locationIDFrom, int32 locationIDTo, std::vector<int32>* path, int32* length) const;  //  path: from ... to. length: mm after from.
     public:
